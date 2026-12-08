@@ -5,7 +5,7 @@
 //   因各轮顶点都对齐在 y=1，从顶点往右下的回落曲线可直接叠比，一眼看出哪轮跌得更深/更狠。
 // 复用 charts.js 全局 helper：CHART_COLORS / makeZoomConfig / attachModifierZoom；
 //   数据复用 DataModule.getCycleDataFromTrough（从低点向后延伸含回落段）。
-//   周期4 若「新低晚于本轮顶点」（底在顶后，如 2026-11-21 新低），低→高涨幅过小、归一化无意义，
+//   周期4 若「新低晚于本轮顶点」（底在顶后，如 2026-12-05 新低），低→高涨幅过小、归一化无意义，
 //   标记 degenerate：图与周报均跳过该轮并在周报文字中说明，待其走出新的低→高段再纳入。
 // 本文件在 index.html 中于 charts.js、cycle-trough.js 之后引入。
 

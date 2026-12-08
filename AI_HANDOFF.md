@@ -132,9 +132,10 @@ btc-cycle-dashboard/
 ├── scripts/
 │   ├── update_data.py       # 增量更新行情 CSV（CoinMarketCap + Blockchain.info）
 │   ├── update_onchain.py    # 增量更新链上 CSV（CryptoQuant: MVRV/Realized/NUPL）
-│   └── update_etf.py        # 增量更新 ETF CSV（Farside）
+│   ├── update_etf.py        # 增量更新 ETF CSV（Farside）
+│   └── make_blockhorizon_index.py  # Block Horizon Cycle Index + Signal Timeline（官方 Supabase，BH_REFRESH=1 强制重下 bundle）
 └── .github/workflows/
-    └── update-data.yml      # 每天 UTC 01:07 自动跑三个更新脚本并提交
+    └── update-data.yml      # 每天 UTC 01:07 自动跑全部更新脚本（行情/链上/ETF/BTC-AAPL/Dominance/URPD/Block Horizon）并提交
 ```
 
 ### 各模块作用

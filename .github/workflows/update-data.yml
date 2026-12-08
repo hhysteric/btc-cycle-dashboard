@@ -48,13 +48,24 @@ jobs:
           CRYPTOQUANT_KEY: ${{ secrets.CRYPTOQUANT_KEY }}
         run: python scripts/update_urpd.py
 
+      # Block Horizon（Cycle Index + Signal Timeline）：数据源为官方公开 Supabase。
+      # 放在本地数据更新之后，local_index 复算才用得上当天的行情/链上数据；
+      # BH_REFRESH=1 强制重新下载 bundle（runner 上没有本地缓存，且防止沿用旧数据）。
+      # continue-on-error：第三方源偶发故障不应阻断其他数据的每日提交。
+      - name: Run update (Block Horizon Cycle Index + Signal Timeline)
+        env:
+          BH_REFRESH: "1"
+        continue-on-error: true
+        run: python scripts/make_blockhorizon_index.py
+
       - name: Commit changes if any
         run: |
-          if [ -n "$(git status --porcelain data/btc_historical.csv data/mvrv.csv data/realized_price.csv data/nupl.csv data/etf_flow.csv data/btc_aapl.csv data/dominance.csv data/urpd.csv)" ]; then
+          FILES="data/btc_historical.csv data/mvrv.csv data/realized_price.csv data/nupl.csv data/etf_flow.csv data/btc_aapl.csv data/dominance.csv data/urpd.csv data/blockhorizon_index.csv data/blockhorizon_signals.csv"
+          if [ -n "$(git status --porcelain $FILES)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add data/btc_historical.csv data/mvrv.csv data/realized_price.csv data/nupl.csv data/etf_flow.csv data/btc_aapl.csv data/dominance.csv data/urpd.csv
-            git commit -m "data: auto-update BTC daily + on-chain + ETF + BTC/AAPL data [skip ci]"
+            git add $FILES
+            git commit -m "data: auto-update BTC daily + on-chain + ETF + BTC/AAPL + Block Horizon data [skip ci]"
             git push
           else
             echo "No new data; nothing to commit."

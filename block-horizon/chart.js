@@ -1,13 +1,22 @@
-import { phaseFor } from './data.js?v=20261209b';
+import { phaseFor } from './data.js?v=20261209c';
 
 const day = 86_400_000;
+const week = 7 * day;
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const score = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
+const utcDate = time => new Date(time).toISOString().slice(0, 10);
 
-function sampleEnd(time, resolution) {
+export function sampleEnd(time, resolution) {
     if (resolution === 'daily') return time + day;
+    if (resolution === 'weekly') return time + week;
     const date = new Date(time);
     return date.setUTCMonth(date.getUTCMonth() + 1, 1);
+}
+
+function sampleLabel(sample, resolution) {
+    if (resolution === 'weekly') return `${sample.date} – ${utcDate(sample.time + week - day)} UTC`;
+    if (resolution === 'monthly') return `${sample.date.slice(0, 7)} UTC`;
+    return `${sample.date} UTC`;
 }
 
 function columnAt(columns, x) {
@@ -23,7 +32,7 @@ function columnAt(columns, x) {
 
 function renderAxis(axis, rows, columns, width, resolution) {
     const days = (rows.at(-1).time - rows[0].time) / day;
-    const dayLabels = resolution === 'daily' && days < 90;
+    const dayLabels = resolution !== 'monthly' && days < 90;
     const shortRange = days <= 2 * 366;
     const labelFor = ({ date }) => {
         if (dayLabels) return date.slice(5).replace('-', '.');
@@ -166,16 +175,16 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         const metric = metrics[row];
         const value = sample.values[metric.key];
         const phase = phaseFor(value);
-        const monthly = resolution === 'monthly';
-        const date = monthly ? sample.date.slice(0, 7) : sample.date;
+        const aggregated = resolution !== 'daily';
+        const period = sampleLabel(sample, resolution);
         const point = selectionPoint();
         const elapsedDays = point.x / layout.width * layout.duration / day;
-        const priceTime = monthly ? layout.firstTime + Math.floor(elapsedDays + 1e-9) * day : sample.time;
+        const priceTime = aggregated ? layout.firstTime + Math.floor(elapsedDays + 1e-9) * day : sample.time;
         const price = showPrice ? pricesByTime.get(priceTime) : undefined;
         let priceLabel = '';
         if (price !== undefined) {
-            priceLabel = monthly
-                ? `${new Date(priceTime).toISOString().slice(0, 10)} BTC 收盘 ${usd.format(price)}`
+            priceLabel = aggregated
+                ? `${utcDate(priceTime)} BTC 收盘 ${usd.format(price)}`
                 : `BTC ${usd.format(price)}`;
         }
         const scoreLabel = phase ? `${score.format(value)} / 100` : '—';
@@ -188,7 +197,7 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         }
         reading.append(tooltipText('tooltip-value', scoreLabel, 'span'), phaseElement);
         tooltip.replaceChildren(
-            tooltipText('tooltip-date', `${date} UTC`),
+            tooltipText('tooltip-date', period),
             tooltipText('tooltip-name', metric.name),
             reading,
         );
@@ -207,7 +216,7 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
 
         if (announce) {
             const valueLabel = phase ? `${scoreLabel}，${phaseLabel}` : phaseLabel;
-            description.textContent = `${date} UTC，${metric.name}，${valueLabel}${priceLabel ? `，${priceLabel}` : ''}`;
+            description.textContent = `${period}，${metric.name}，${valueLabel}${priceLabel ? `，${priceLabel}` : ''}`;
         }
     }
 

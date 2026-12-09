@@ -1,6 +1,6 @@
-import { PHASES, loadTimeline, phaseFor } from './data.js?v=20261209b';
-import { createTimelineChart } from './chart.js?v=20261209b';
-import { createSignalTable } from './table.js?v=20261209b';
+import { PHASES, loadTimeline, phaseFor } from './data.js?v=20261209c';
+import { createTimelineChart, sampleEnd } from './chart.js?v=20261209c';
+import { createSignalTable } from './table.js?v=20261209c';
 
 const byId = id => document.getElementById(id);
 const number = new Intl.NumberFormat('zh-CN');
@@ -116,6 +116,8 @@ function setupFullscreen(section, button) {
 
 function mountChart(section, resolution) {
     const monthly = resolution === 'monthly';
+    const averaged = resolution !== 'daily';
+    const unit = { daily: '个采样日', monthly: '个月', weekly: '周' }[resolution];
     const fragment = byId('chart-template').content.cloneNode(true);
     section.querySelector('.timeline-header').append(fragment.querySelector('.chart-controls'));
     section.querySelector('.timeline-footer').before(fragment);
@@ -139,9 +141,9 @@ function mountChart(section, resolution) {
         description: find('.plot-description'),
     });
     find('.legend').replaceChildren(...phaseLegend());
-    if (monthly) {
-        find('.matrix-reading').textContent = '最近月均';
-        find('.matrix-period').textContent = '自然月';
+    if (averaged) {
+        find('.matrix-reading').textContent = monthly ? '最近月均' : '最近周均';
+        find('.matrix-period').textContent = monthly ? '自然月' : '周起始日';
     }
     setupFullscreen(section, expandButton);
 
@@ -158,19 +160,18 @@ function mountChart(section, resolution) {
         const start = formatDate(visibleRows[0]);
         const end = formatDate(visibleRows.at(-1));
         const dateRange = start === end ? end : start + ' – ' + end;
-        const unit = monthly ? '个月' : '个采样日';
         subtitle.textContent = dateRange + ' · ' + number.format(visibleRows.length) + ' ' + unit;
 
         let visiblePrices = visibleRows;
-        if (monthly) {
-            const endOfRange = new Date(visibleRows.at(-1).time);
-            endOfRange.setUTCMonth(endOfRange.getUTCMonth() + 1);
-            visiblePrices = prices.filter(({ time }) => time >= visibleRows[0].time && time < endOfRange.getTime());
+        if (averaged) {
+            const startOfRange = visibleRows[0].time;
+            const endOfRange = sampleEnd(visibleRows.at(-1).time, resolution);
+            visiblePrices = prices.filter(({ time }) => time >= startOfRange && time < endOfRange);
         }
         const hasPrices = visiblePrices.some(row => row.price !== null);
         const priceVisible = showPrice && hasPrices;
         priceToggle.disabled = !hasPrices;
-        priceLabel.textContent = hasPrices ? (monthly ? 'BTC 日收盘价' : 'BTC 价格') : 'BTC 价格暂不可用';
+        priceLabel.textContent = hasPrices ? (averaged ? 'BTC 日收盘价' : 'BTC 价格') : 'BTC 价格暂不可用';
         priceToggle.setAttribute('aria-pressed', String(priceVisible));
         scaleButton.disabled = !priceVisible;
         scaleButton.setAttribute('aria-pressed', String(logarithmic));
@@ -209,6 +210,7 @@ function mountChart(section, resolution) {
 
 const showDailyChart = mountChart(byId('timeline'), 'daily');
 const showMonthlyChart = mountChart(byId('monthly'), 'monthly');
+const showWeeklyChart = mountChart(byId('weekly'), 'weekly');
 const signalTable = createSignalTable({
     table: byId('table'),
     count: byId('table-count'),
@@ -249,6 +251,7 @@ async function initialize() {
     chartStatus.hidden = true;
     showDailyChart(rows, metrics);
     showMonthlyChart(monthly, metrics, prices);
+    showWeeklyChart(weeklyAverage, metrics, prices);
     signalTable.render(rows, metrics, 'daily');
 
     const views = {

@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261209b">
-    <script type="module" src="main.js?v=20261209b"></script>
+    <link rel="stylesheet" href="style.css?v=20261209c">
+    <script type="module" src="main.js?v=20261209c"></script>
 </head>
 <body>
     <a class="skip-link" href="#content">跳到内容</a>
@@ -25,6 +25,9 @@
             </a>
             <a class="nav-link" href="#monthly" data-after-load hidden>
                 <span class="icon icon-month" aria-hidden="true"></span>月均热力图
+            </a>
+            <a class="nav-link" href="#weekly" data-after-load hidden>
+                <span class="icon icon-week" aria-hidden="true"></span>周均热力图
             </a>
             <a class="nav-link" href="#signal-table" data-after-load hidden>
                 <span class="icon icon-table" aria-hidden="true"></span>信号数据表
@@ -88,7 +91,7 @@
                 <noscript><p class="no-script">请启用 JavaScript 查看热力图。</p></noscript>
             </section>
 
-            <section class="timeline timeline-secondary" id="monthly" aria-labelledby="monthly-title" data-after-load hidden>
+            <section class="timeline timeline-secondary timeline-average" id="monthly" aria-labelledby="monthly-title" data-after-load hidden>
                 <header class="timeline-header">
                     <div>
                         <h2 id="monthly-title">月均信号热力图</h2>
@@ -97,6 +100,18 @@
                 </header>
                 <footer class="timeline-footer">
                     <span>链上评分按月平均，橙线为 BTC 实际日收盘价。</span>
+                </footer>
+            </section>
+
+            <section class="timeline timeline-secondary timeline-average" id="weekly" aria-labelledby="weekly-title" data-after-load hidden>
+                <header class="timeline-header">
+                    <div>
+                        <h2 id="weekly-title">周均信号热力图</h2>
+                        <p class="timeline-subtitle">按 UTC 周一至周日计算日线均值</p>
+                    </div>
+                </header>
+                <footer class="timeline-footer">
+                    <span>每周取有效日评分的均值，橙线为 BTC 实际日收盘价。</span>
                 </footer>
             </section>
 
@@ -140,7 +155,7 @@
                     </div>
                     <div>
                         <dt>BTC 价格走势</dt>
-                        <dd>月均图叠加 BTC 每日实际美元收盘价。日线图在当天价格缺失时使用此前 40 天内最近的收盘价。「对数」按钮可切换价格线的比例。</dd>
+                        <dd>月均图和周均图均叠加 BTC 每日实际美元收盘价。日线图在当天价格缺失时使用此前 40 天内最近的收盘价。「对数」按钮可切换价格线的比例。</dd>
                     </div>
                 </dl>
             </section>

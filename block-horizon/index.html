@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
-    <script type="module" src="main.js"></script>
+    <link rel="stylesheet" href="style.css?v=20261209b">
+    <script type="module" src="main.js?v=20261209b"></script>
 </head>
 <body>
     <a class="skip-link" href="#content">跳到内容</a>
@@ -27,7 +27,7 @@
                 <span class="icon icon-month" aria-hidden="true"></span>月均热力图
             </a>
             <a class="nav-link" href="#signal-table" data-after-load hidden>
-                <span class="icon icon-table" aria-hidden="true"></span>日线／周线表
+                <span class="icon icon-table" aria-hidden="true"></span>信号数据表
             </a>
             <a class="nav-link" href="#methodology">
                 <span class="icon icon-method" aria-hidden="true"></span>指标说明
@@ -96,19 +96,20 @@
                     </div>
                 </header>
                 <footer class="timeline-footer">
-                    <span>当月均值截至最新日线，缺失值不计入平均。</span>
+                    <span>链上评分按月平均，橙线为 BTC 实际日收盘价。</span>
                 </footer>
             </section>
 
             <section class="timeline timeline-secondary" id="signal-table" aria-labelledby="table-title" data-after-load hidden>
                 <header class="timeline-header table-heading">
                     <div>
-                        <h2 id="table-title">日线／周线数据表</h2>
+                        <h2 id="table-title">信号数据表</h2>
                         <p class="timeline-subtitle" id="table-frequency-note">按 UTC 日期倒序排列</p>
                     </div>
                     <div class="periods" role="group" aria-label="表格周期">
                         <button type="button" data-granularity="daily" aria-pressed="true">日线</button>
                         <button type="button" data-granularity="weekly" aria-pressed="false">周线</button>
+                        <button type="button" data-granularity="weekly-average" aria-pressed="false">周均</button>
                     </div>
                 </header>
                 <div class="table-scroll" role="region" tabindex="0" aria-label="信号评分，可横向滚动">
@@ -131,15 +132,15 @@
                 <dl>
                     <div>
                         <dt>综合周期指数</dt>
-                        <dd>Cycle Index 由 Block Horizon 按周发布。每个 UTC 交易日沿用当天或之前最近一期周值，月均图对沿用后的日值求平均。</dd>
+                        <dd>Cycle Index 由 Block Horizon 按周发布。每个 UTC 日期沿用当天或之前最近一期周值，再按月或按周平均。</dd>
                     </div>
                     <div>
                         <dt>链上信号评分</dt>
-                        <dd>采用官方 0–100 归一化日评分。月均使用当月有效日值。周线取每个 UTC 周一至周日内最后一条日记录。</dd>
+                        <dd>采用官方 0–100 归一化日评分。月均和周均分别使用 UTC 自然月和周一至周日的有效日值。周线取周内最后一条日记录。</dd>
                     </div>
                     <div>
                         <dt>BTC 价格走势</dt>
-                        <dd>日线取当天或此前 40 天内最近的 BTC 美元收盘价，月均图取这些日价格的算术平均。橙线以对数比例显示走势。</dd>
+                        <dd>月均图叠加 BTC 每日实际美元收盘价。日线图在当天价格缺失时使用此前 40 天内最近的收盘价。「对数」按钮可切换价格线的比例。</dd>
                     </div>
                 </dl>
             </section>
@@ -160,9 +161,12 @@
         </div>
         <div class="legend-bar">
             <ul class="legend" aria-label="信号评分图例"></ul>
-            <button type="button" class="price-toggle" aria-pressed="true" disabled>
-                <span class="price-swatch" aria-hidden="true"></span><span class="price-toggle-label">BTC 价格</span><span class="switch" aria-hidden="true"></span>
-            </button>
+            <div class="price-controls" role="group" aria-label="BTC 价格设置">
+                <button type="button" class="price-toggle" aria-pressed="true" disabled>
+                    <span class="price-swatch" aria-hidden="true"></span><span class="price-toggle-label">BTC 价格</span><span class="switch" aria-hidden="true"></span>
+                </button>
+                <button type="button" class="scale-button" aria-label="BTC 价格对数比例" aria-pressed="true" title="切换为线性比例" disabled>对数</button>
+            </div>
         </div>
         <div class="matrix" hidden>
             <div class="matrix-head"><span>链上指标</span><span class="matrix-reading">最新</span></div>

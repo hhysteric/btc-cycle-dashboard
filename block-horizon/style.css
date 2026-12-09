@@ -219,6 +219,11 @@ p, h1, h2, dl, dd { margin: 0; }
 .legend li { display: flex; align-items: center; gap: 5px; color: var(--secondary); font-size: 12px; white-space: nowrap; }
 .legend-swatch { width: 9px; height: 9px; border-radius: 2px; background: var(--phase-color); }
 .legend-range { color: var(--muted); font: 400 10px var(--mono); }
+.price-controls { display: flex; align-items: center; gap: 9px; }
+.scale-button { min-height: 26px; padding: 3px 7px; border: 1px solid var(--border); border-radius: 5px; background: #0f1420; color: var(--secondary); font-size: 11px; white-space: nowrap; }
+.scale-button[aria-pressed='true'] { background: #2b2e4c; color: #e4e0ff; }
+.scale-button:hover:enabled { border-color: #555d79; color: var(--text); }
+.scale-button:disabled { opacity: .5; }
 .price-toggle { display: flex; min-height: 26px; align-items: center; gap: 6px; padding: 4px 0 4px 3px; border: 0; background: transparent; color: var(--secondary); font-size: 12px; white-space: nowrap; }
 .price-toggle:hover:enabled { color: var(--text); }
 .price-toggle:disabled { color: var(--muted); }

@@ -1,6 +1,6 @@
-import { PHASES, loadTimeline, phaseFor } from './data.js';
-import { createTimelineChart } from './chart.js';
-import { createSignalTable } from './table.js';
+import { PHASES, loadTimeline, phaseFor } from './data.js?v=20261209b';
+import { createTimelineChart } from './chart.js?v=20261209b';
+import { createSignalTable } from './table.js?v=20261209b';
 
 const byId = id => document.getElementById(id);
 const number = new Intl.NumberFormat('zh-CN');
@@ -124,6 +124,7 @@ function mountChart(section, resolution) {
     const subtitle = find('.timeline-subtitle');
     const priceToggle = find('.price-toggle');
     const priceLabel = find('.price-toggle-label');
+    const scaleButton = find('.scale-button');
     const expandButton = find('.expand-button');
     const periodButtons = [...section.querySelectorAll('[data-years]')];
     const canvas = find('canvas');
@@ -139,7 +140,6 @@ function mountChart(section, resolution) {
     });
     find('.legend').replaceChildren(...phaseLegend());
     if (monthly) {
-        priceLabel.textContent = 'BTC 月均价';
         find('.matrix-reading').textContent = '最近月均';
         find('.matrix-period').textContent = '自然月';
     }
@@ -147,9 +147,10 @@ function mountChart(section, resolution) {
 
     let rows;
     let metrics;
+    let prices;
     let years = 0;
     let showPrice = true;
-    let hasPrices = false;
+    let logarithmic = true;
 
     function render() {
         const visibleRows = filterYears(rows, years, monthly);
@@ -159,8 +160,23 @@ function mountChart(section, resolution) {
         const dateRange = start === end ? end : start + ' – ' + end;
         const unit = monthly ? '个月' : '个采样日';
         subtitle.textContent = dateRange + ' · ' + number.format(visibleRows.length) + ' ' + unit;
-        priceToggle.setAttribute('aria-pressed', String(showPrice && hasPrices));
-        chart.render(visibleRows, metrics, showPrice && hasPrices);
+
+        let visiblePrices = visibleRows;
+        if (monthly) {
+            const endOfRange = new Date(visibleRows.at(-1).time);
+            endOfRange.setUTCMonth(endOfRange.getUTCMonth() + 1);
+            visiblePrices = prices.filter(({ time }) => time >= visibleRows[0].time && time < endOfRange.getTime());
+        }
+        const hasPrices = visiblePrices.some(row => row.price !== null);
+        const priceVisible = showPrice && hasPrices;
+        priceToggle.disabled = !hasPrices;
+        priceLabel.textContent = hasPrices ? (monthly ? 'BTC 日收盘价' : 'BTC 价格') : 'BTC 价格暂不可用';
+        priceToggle.setAttribute('aria-pressed', String(priceVisible));
+        scaleButton.disabled = !priceVisible;
+        scaleButton.setAttribute('aria-pressed', String(logarithmic));
+        scaleButton.textContent = logarithmic ? '对数' : '线性';
+        scaleButton.title = logarithmic ? '切换为线性比例' : '切换为对数比例';
+        chart.render(visibleRows, metrics, priceVisible, visiblePrices, logarithmic ? 'log' : 'linear');
     }
 
     for (const control of periodButtons) {
@@ -174,13 +190,15 @@ function mountChart(section, resolution) {
         showPrice = !showPrice;
         render();
     });
+    scaleButton.addEventListener('click', () => {
+        logarithmic = !logarithmic;
+        render();
+    });
 
-    return (sourceRows, sourceMetrics) => {
+    return (sourceRows, sourceMetrics, sourcePrices = []) => {
         rows = sourceRows;
         metrics = sourceMetrics;
-        hasPrices = rows.some(row => row.price !== null);
-        priceToggle.disabled = !hasPrices;
-        if (!hasPrices) priceLabel.textContent = 'BTC 价格暂不可用';
+        prices = sourcePrices;
         for (const control of periodButtons) control.disabled = false;
         expandButton.disabled = false;
         metricLabels(find('.matrix-labels'), metrics, rows.at(-1).values);
@@ -224,21 +242,27 @@ async function initialize() {
         return;
     }
 
-    const { csv, rows, monthly, weekly, metrics } = data;
+    const { csv, rows, monthly, weekly, weeklyAverage, metrics, prices } = data;
     renderSummary(rows.at(-1), metrics);
     byId('download-signals').href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     for (const part of document.querySelectorAll('[data-after-load]')) part.hidden = false;
     chartStatus.hidden = true;
     showDailyChart(rows, metrics);
-    showMonthlyChart(monthly, metrics);
+    showMonthlyChart(monthly, metrics, prices);
     signalTable.render(rows, metrics, 'daily');
 
+    const views = {
+        daily: { rows, note: '按 UTC 日期倒序排列' },
+        weekly: { rows: weekly, note: '每周取最后一条日记录' },
+        'weekly-average': { rows: weeklyAverage, note: 'UTC 周一至周日的有效日评分均值' },
+    };
     for (const button of frequencies) {
         button.addEventListener('click', () => {
             for (const frequency of frequencies) frequency.setAttribute('aria-pressed', String(frequency === button));
-            const weeklyMode = button.dataset.granularity === 'weekly';
-            tableNote.textContent = weeklyMode ? '每周取最后一条日记录' : '按 UTC 日期倒序排列';
-            signalTable.render(weeklyMode ? weekly : rows, metrics, button.dataset.granularity);
+            const granularity = button.dataset.granularity;
+            const view = views[granularity];
+            tableNote.textContent = view.note;
+            signalTable.render(view.rows, metrics, granularity);
         });
     }
 

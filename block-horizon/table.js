@@ -1,8 +1,13 @@
-import { phaseFor } from './data.js';
+import { phaseFor } from './data.js?v=20261209b';
 
 const pageSize = 20;
 const number = new Intl.NumberFormat('zh-CN');
 const scoreNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2, useGrouping: false });
+const granularityLabels = new Map([
+    ['daily', { date: '日期（UTC）', unit: '日度' }],
+    ['weekly', { date: '周内末次采样（UTC）', unit: '周度' }],
+    ['weekly-average', { date: '周起始日（UTC）', unit: '周均' }],
+]);
 
 export function createSignalTable({ table, count, previous, next }) {
     const document = table.ownerDocument;
@@ -10,7 +15,7 @@ export function createSignalTable({ table, count, previous, next }) {
     const body = table.tBodies[0] ?? table.createTBody();
     let rows = [];
     let metrics = [];
-    let weekly = false;
+    let labels = granularityLabels.get('daily');
     let page = 0;
 
     function drawHeader() {
@@ -18,7 +23,7 @@ export function createSignalTable({ table, count, previous, next }) {
         const date = document.createElement('th');
         date.className = 'table-date';
         date.scope = 'col';
-        date.textContent = weekly ? '周内末次采样（UTC）' : '日期（UTC）';
+        date.textContent = labels.date;
         row.append(date);
 
         for (const metric of metrics) {
@@ -68,7 +73,7 @@ export function createSignalTable({ table, count, previous, next }) {
         const total = rows.length;
         const start = page * pageSize;
         const end = Math.min(start + pageSize, total);
-        const unit = weekly ? '周度' : '日度';
+        const { unit } = labels;
 
         const pageRows = [];
         for (let index = start; index < end; index += 1) {
@@ -108,7 +113,7 @@ export function createSignalTable({ table, count, previous, next }) {
         render(nextRows, nextMetrics, granularity) {
             rows = nextRows;
             metrics = nextMetrics;
-            weekly = granularity === 'weekly';
+            labels = granularityLabels.get(granularity) ?? granularityLabels.get('daily');
             page = 0;
             drawHeader();
             drawPage();

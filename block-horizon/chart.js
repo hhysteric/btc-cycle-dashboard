@@ -1,4 +1,4 @@
-import { phaseFor } from './data.js';
+import { phaseFor } from './data.js?v=20261209b';
 
 const day = 86_400_000;
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -59,21 +59,25 @@ function renderAxis(axis, rows, columns, width, resolution) {
     }));
 }
 
-function drawPrice(context, rows, columns, height) {
+function drawPrice(context, rows, firstTime, endTime, xForTime, height, scale) {
     const points = [];
-    rows.forEach(({ price }, index) => {
-        if (Number.isFinite(price) && price > 0) points.push({ x: columns[index].center, log: Math.log10(price) });
-    });
+    let min = Infinity;
+    let max = -Infinity;
+    for (const { time, price } of rows) {
+        if (time >= firstTime && time < endTime && Number.isFinite(price) && price > 0) {
+            const value = scale === 'linear' ? price : Math.log10(price);
+            points.push({ x: xForTime(time + day / 2), value });
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+    }
     if (points.length < 2) return;
 
-    const logs = points.map(point => point.log);
-    const min = Math.min(...logs);
-    const max = Math.max(...logs);
     const padding = 5;
     context.save();
     context.beginPath();
-    points.forEach(({ x, log }, index) => {
-        const ratio = max === min ? 0.5 : (log - min) / (max - min);
+    points.forEach(({ x, value }, index) => {
+        const ratio = max === min ? 0.5 : (value - min) / (max - min);
         const y = height - padding - ratio * (height - 2 * padding);
         if (index === 0) context.moveTo(x, y);
         else context.lineTo(x, y);
@@ -98,8 +102,18 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
     let rows = [];
     let metrics = [];
     let showPrice = false;
+    let priceScale = 'log';
+    let priceRows = [];
+    let pricesByTime = new Map();
     let layout = null;
     let selection = null;
+
+    function selectionPoint() {
+        if (selection.pointer) {
+            return { x: selection.pointer.x * layout.width, y: selection.pointer.y * layout.height };
+        }
+        return { x: layout.columns[selection.column].center, y: (selection.row + 0.5) * layout.rowHeight };
+    }
 
     function paintSelection() {
         if (!layout) return;
@@ -108,12 +122,30 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         if (!selection) return;
 
         const column = columns[selection.column];
-        const y = selection.row * rowHeight;
-        const outlineWidth = Math.min(width, Math.max(4, column.right - column.left));
-        const x = Math.max(0, Math.min(width - outlineWidth, column.center - outlineWidth / 2));
-        context.strokeStyle = '#f8fbff';
+        if (column) {
+            const y = selection.row * rowHeight;
+            const outlineWidth = Math.min(width, Math.max(4, column.right - column.left));
+            const x = Math.max(0, Math.min(width - outlineWidth, column.center - outlineWidth / 2));
+            context.strokeStyle = '#f8fbff';
+            context.lineWidth = 1;
+            context.strokeRect(x + 0.5, y + 0.5, outlineWidth - 1, rowHeight - 1);
+        }
+
+        const point = selectionPoint();
+        context.save();
+        context.beginPath();
+        context.moveTo(point.x, 0);
+        context.lineTo(point.x, height);
+        context.moveTo(0, point.y);
+        context.lineTo(width, point.y);
+        context.strokeStyle = '#0d1421b8';
+        context.lineWidth = 3;
+        context.stroke();
+        context.setLineDash([4, 3]);
+        context.strokeStyle = '#f8fbffe0';
         context.lineWidth = 1;
-        context.strokeRect(x + 0.5, y + 0.5, outlineWidth - 1, rowHeight - 1);
+        context.stroke();
+        context.restore();
     }
 
     function tooltipText(className, text, tag = 'div') {
@@ -127,11 +159,25 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         if (!layout || !selection) return;
         const { row, column } = selection;
         const sample = rows[column];
+        if (!sample) {
+            tooltip.hidden = true;
+            return;
+        }
         const metric = metrics[row];
         const value = sample.values[metric.key];
         const phase = phaseFor(value);
-        const date = resolution === 'monthly' ? sample.date.slice(0, 7) : sample.date;
-        const price = showPrice && Number.isFinite(sample.price) && sample.price > 0 ? usd.format(sample.price) : null;
+        const monthly = resolution === 'monthly';
+        const date = monthly ? sample.date.slice(0, 7) : sample.date;
+        const point = selectionPoint();
+        const elapsedDays = point.x / layout.width * layout.duration / day;
+        const priceTime = monthly ? layout.firstTime + Math.floor(elapsedDays + 1e-9) * day : sample.time;
+        const price = showPrice ? pricesByTime.get(priceTime) : undefined;
+        let priceLabel = '';
+        if (price !== undefined) {
+            priceLabel = monthly
+                ? `${new Date(priceTime).toISOString().slice(0, 10)} BTC 收盘 ${usd.format(price)}`
+                : `BTC ${usd.format(price)}`;
+        }
         const scoreLabel = phase ? `${score.format(value)} / 100` : '—';
         const phaseLabel = phase?.label ?? '暂无数据';
         const reading = tooltipText('tooltip-reading', '');
@@ -146,13 +192,13 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
             tooltipText('tooltip-name', metric.name),
             reading,
         );
-        if (price) tooltip.append(tooltipText('tooltip-price', `BTC  ${price}`));
+        if (priceLabel) tooltip.append(tooltipText('tooltip-price', priceLabel));
         tooltip.hidden = false;
 
         const gap = 12;
         const inset = 4;
-        const x = canvas.offsetLeft + layout.columns[column].center;
-        const y = canvas.offsetTop + (row + 0.5) * layout.rowHeight;
+        const x = canvas.offsetLeft + point.x;
+        const y = canvas.offsetTop + point.y;
         const right = frame.clientWidth - tooltip.offsetWidth - inset;
         const bottom = frame.clientHeight - tooltip.offsetHeight - inset;
         const preferredX = x + gap <= right ? x + gap : x - gap - tooltip.offsetWidth;
@@ -160,9 +206,8 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         tooltip.style.top = `${Math.max(inset, Math.min(bottom, y - tooltip.offsetHeight / 2))}px`;
 
         if (announce) {
-            const priceLabel = price ? `，BTC ${price}` : '';
             const valueLabel = phase ? `${scoreLabel}，${phaseLabel}` : phaseLabel;
-            description.textContent = `${date} UTC，${metric.name}，${valueLabel}${priceLabel}`;
+            description.textContent = `${date} UTC，${metric.name}，${valueLabel}${priceLabel ? `，${priceLabel}` : ''}`;
         }
     }
 
@@ -187,7 +232,8 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         }
 
         const firstTime = rows[0].time;
-        const duration = sampleEnd(rows.at(-1).time, resolution) - firstTime;
+        const endTime = sampleEnd(rows.at(-1).time, resolution);
+        const duration = endTime - firstTime;
         const xForTime = time => (time - firstTime) * width / duration;
         const columns = rows.map(({ time }) => {
             const left = xForTime(time);
@@ -214,17 +260,17 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
                 backing.fillRect(x, row * rowHeight, end - x, rowHeight - 1);
             });
         });
-        if (showPrice) drawPrice(backing, rows, columns, height);
+        if (showPrice) drawPrice(backing, priceRows, firstTime, endTime, xForTime, height, priceScale);
 
-        layout = { width, height, columns, rowHeight };
+        layout = { width, height, columns, rowHeight, firstTime, duration };
         renderAxis(axis, rows, columns, width, resolution);
         paintSelection();
         showSelection();
     }
 
-    function select(row, column, input) {
-        if (selection?.row === row && selection.column === column && selection.input === input) return;
-        selection = { row, column, input };
+    function select(row, column, input, pointer = null) {
+        if (!pointer && selection?.row === row && selection.column === column && selection.input === input) return;
+        selection = { row, column, input, pointer };
         paintSelection();
         showSelection(input === 'keyboard');
     }
@@ -241,13 +287,15 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
         if (!layout) return;
         const { left, top } = canvas.getBoundingClientRect();
         const x = event.clientX - left;
-        const row = Math.floor((event.clientY - top) / layout.rowHeight);
+        const y = event.clientY - top;
+        const row = Math.floor(y / layout.rowHeight);
         const column = columnAt(layout.columns, x);
-        if (column === -1 || row < 0 || row >= metrics.length) {
+        if (x < 0 || x >= layout.width || row < 0 || row >= metrics.length) {
             if (selection?.input !== 'keyboard') dismiss();
             return;
         }
-        select(row, column, event.pointerType === 'touch' ? 'touch' : 'pointer');
+        const pointer = { x: x / layout.width, y: y / layout.height };
+        select(row, column, event.pointerType === 'touch' ? 'touch' : 'pointer', pointer);
     }
 
     canvas.addEventListener('pointermove', event => {
@@ -271,7 +319,7 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
     canvas.addEventListener('keydown', event => {
         if (!layout) return;
         let row = selection?.row ?? 0;
-        let column = selection?.column ?? rows.length - 1;
+        let column = selection?.column >= 0 ? selection.column : rows.length - 1;
 
         switch (event.key) {
             case 'ArrowUp': row = Math.max(0, row - 1); break;
@@ -293,17 +341,27 @@ export function createTimelineChart({ canvas, axis, tooltip, description, resolu
     new ResizeObserver(draw).observe(canvas);
 
     return {
-        render(nextRows, nextMetrics, nextShowPrice) {
+        render(nextRows, nextMetrics, nextShowPrice, nextPriceRows = nextRows, nextPriceScale = 'log') {
             dismiss();
             rows = nextRows;
             metrics = nextMetrics;
             showPrice = nextShowPrice;
+            priceScale = nextPriceScale;
+            priceRows = nextPriceRows;
+            pricesByTime = new Map();
+            if (showPrice) {
+                for (const { time, price } of priceRows) {
+                    if (Number.isFinite(price) && price > 0) pricesByTime.set(time, price);
+                }
+            }
             draw();
         },
         clear() {
             dismiss();
             rows = [];
             metrics = [];
+            priceRows = [];
+            pricesByTime.clear();
             draw();
         },
     };

@@ -87,17 +87,21 @@ function parsePrices(csv) {
     const priceColumn = columns.indexOf('close');
     if (dateColumn === -1 || priceColumn === -1) throw new Error('BTC 价格文件缺少必要的列。');
 
-    const rows = [];
+    const rows = new Map();
     for (const line of lines) {
         const cells = line.split(';');
-        const date = field(cells[dateColumn]);
-        const time = Date.parse(date);
+        const timestamp = field(cells[dateColumn]);
+        if (utcDay(timestamp.slice(0, 10)) === null) continue;
+        const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp);
+        const observedTime = Date.parse(timestamp.includes('T') && !hasZone ? `${timestamp}Z` : timestamp);
         const price = Number(field(cells[priceColumn]));
-        if (utcDay(date.slice(0, 10)) === null || !Number.isFinite(time) || !Number.isFinite(price) || price <= 0) continue;
-        rows.push({ time, price });
+        if (!Number.isFinite(observedTime) || !Number.isFinite(price) || price <= 0) continue;
+        const date = new Date(observedTime).toISOString().slice(0, 10);
+        const time = Date.parse(date);
+        rows.set(time, { date, time, price });
     }
 
-    return rows.sort((a, b) => a.time - b.time);
+    return [...rows.values()].sort((a, b) => a.time - b.time);
 }
 
 function alignPrices(rows, prices) {
@@ -110,39 +114,42 @@ function alignPrices(rows, prices) {
     }
 }
 
-function monthlyAverages(rows) {
-    const months = new Map();
+function monthStart({ date }) {
+    return Date.parse(`${date.slice(0, 7)}-01`);
+}
+
+function weekStart({ time }) {
+    const weekday = new Date(time).getUTCDay();
+    return time - ((weekday + 6) % 7) * dayMilliseconds;
+}
+
+function averageSignals(rows, periodStart) {
+    const periods = new Map();
     const keys = METRICS.map(({ key }) => key);
-    for (const { date, values, price } of rows) {
-        const month = date.slice(0, 7);
-        if (!months.has(month)) {
-            months.set(month, { sums: Array(keys.length).fill(0), counts: Array(keys.length).fill(0), priceSum: 0, priceCount: 0 });
+    for (const row of rows) {
+        const time = periodStart(row);
+        if (!periods.has(time)) {
+            periods.set(time, { sums: Array(keys.length).fill(0), counts: Array(keys.length).fill(0) });
         }
-        const aggregate = months.get(month);
+        const { sums, counts } = periods.get(time);
         keys.forEach((key, index) => {
-            if (values[key] === null) return;
-            aggregate.sums[index] += values[key];
-            aggregate.counts[index] += 1;
+            if (row.values[key] === null) return;
+            sums[index] += row.values[key];
+            counts[index] += 1;
         });
-        if (price !== null) {
-            aggregate.priceSum += price;
-            aggregate.priceCount += 1;
-        }
     }
 
-    return Array.from(months, ([month, { sums, counts, priceSum, priceCount }]) => {
-        const date = `${month}-01`;
+    return Array.from(periods, ([time, { sums, counts }]) => {
+        const date = new Date(time).toISOString().slice(0, 10);
         const values = Object.fromEntries(keys.map((key, index) => [key, counts[index] ? sums[index] / counts[index] : null]));
-        return { date, time: Date.parse(date), values, price: priceCount ? priceSum / priceCount : null };
+        return { date, time, values, price: null };
     });
 }
 
 function weeklyCloses(rows) {
     const weeks = new Map();
     for (const row of rows) {
-        const weekday = new Date(row.time).getUTCDay();
-        const monday = row.time - ((weekday + 6) % 7) * dayMilliseconds;
-        weeks.set(monday, row);
+        weeks.set(weekStart(row), row);
     }
     return [...weeks.values()];
 }
@@ -170,10 +177,19 @@ export async function loadTimeline() {
     ]);
 
     const { csv, rows } = signalsFile;
-    alignPrices(rows, pricesFile.rows);
+    const { rows: prices } = pricesFile;
+    alignPrices(rows, prices);
     const latestValues = rows.at(-1).values;
     const [cycleIndex, ...signals] = METRICS;
     signals.sort((a, b) => (latestValues[b.key] ?? -1) - (latestValues[a.key] ?? -1));
 
-    return { csv, rows, monthly: monthlyAverages(rows), weekly: weeklyCloses(rows), metrics: [cycleIndex, ...signals] };
+    return {
+        csv,
+        rows,
+        monthly: averageSignals(rows, monthStart),
+        weekly: weeklyCloses(rows),
+        weeklyAverage: averageSignals(rows, weekStart),
+        prices,
+        metrics: [cycleIndex, ...signals],
+    };
 }

@@ -18,13 +18,19 @@
    采样与官方 /signals 页「All history」一致：从最新日期往回每 30 天一个点，
    起点 2012-01-01。cycle_index 列取官方周频序列在对应日期的最近值。
 
+3. data/blockhorizon_signals_daily.csv —— 同一格式，保留 16 个公开指标的官方逐日值。
+   从 2012-01-01 开始；cycle_index 沿用对应日期当时可用的最新周频值。
+   日常更新回查最近两周。设置 BH_REFRESH_SIGNAL_HISTORY=1 可重建全部日线。
+
 用法:
     python scripts/make_blockhorizon_index.py            # 优先读本地 bh-bundle.json
     BH_REFRESH=1 python scripts/make_blockhorizon_index.py  # 强制重新下载 bundle
+    python scripts/make_blockhorizon_index.py --daily-signals-only  # 只更新日线文件
 
 下载走 BH_PROXY（默认试 http://127.0.0.1:7897 再直连）。bundle 原始 JSON 约 4.9MB，
 只作临时输入，不提交进仓库。
 """
+import argparse
 import bisect
 import csv
 import datetime
@@ -32,6 +38,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 
@@ -66,6 +73,8 @@ SIGNAL_METRICS = {
     146: "nupl_sts",
     147: "nupl_lts",
 }
+SIGNAL_FIELDS = ["Datetime", "cycle_index", *SIGNAL_METRICS.values()]
+SIGNAL_START = "2012-01-01"
 PROXY = os.environ.get("BH_PROXY", "http://127.0.0.1:7897")
 
 INDEX_SLUGS = [
@@ -192,13 +201,13 @@ def main():
     return official
 
 
-# ===== Signal Timeline（官方 16 指标归一化值，月度采样） =====
+# ===== Signal Timeline（官方 16 指标归一化值） =====
 def supabase_get(path, params):
     """GET Supabase REST，自动分页（每页 1000 行）。"""
     rows = []
     offset = 0
     while True:
-        q = dict(params, limit="1000", offset=str(offset))
+        q = dict(params, limit=params.get("limit", "1000"), offset=str(offset))
         url = f"{SUPABASE}/rest/v1/{path}?{urllib.parse.urlencode(q)}"
         req = urllib.request.Request(url, headers={
             "apikey": PUBLISHABLE_KEY,
@@ -216,7 +225,7 @@ def supabase_get(path, params):
             with opener.open(req, timeout=60) as r:
                 page = json.load(r)
         rows.extend(page)
-        if len(page) < 1000:
+        if "limit" in params or len(page) < 1000:
             return rows
         offset += 1000
 
@@ -226,13 +235,24 @@ def add_days(day, n):
     return d.isoformat()
 
 
-def month_grid(end_day, start_day="2012-01-01", step=30):
+def month_grid(end_day, start_day=SIGNAL_START, step=30):
     """与官方 Native 一致：从最新日往回每 step 天取一个点，返回升序。"""
     out, d = [], end_day
     while d >= start_day:
         out.append(d)
         d = add_days(d, -step)
     return list(reversed(out))
+
+
+def signal_csv_rows(dates, by_day, official_cycle):
+    # 日线与 30 天采样都使用当时已公布的周频 Cycle Index。
+    cycle_days = sorted(official_cycle)
+    yield SIGNAL_FIELDS
+    for day in dates:
+        i = bisect.bisect_right(cycle_days, day) - 1
+        cycle = official_cycle[cycle_days[i]] if i >= 0 else ""
+        row = by_day.get(day, {})
+        yield [day, cycle, *[row.get(chart_id, "") for chart_id in SIGNAL_METRICS]]
 
 
 def write_signals_csv(official_cycle):
@@ -251,27 +271,75 @@ def write_signals_csv(official_cycle):
     by_day = {}  # {date: {chart_id: value}}
     for r in hist:
         by_day.setdefault(r["date"], {})[r["chart_id"]] = r["normalized_value"]
-    # 官方 Cycle Index（周频）在月度网格上的最近值（取不晚于该日的最近一条）
-    cycle_days = sorted(official_cycle, key=lambda s: s)
-    def cycle_at(day):
-        i = bisect.bisect_right(cycle_days, day) - 1
-        return official_cycle[cycle_days[i]] if i >= 0 else ""
-    cols = list(SIGNAL_METRICS.values())
     out_path = os.path.join(DATA_DIR, "blockhorizon_signals.csv")
     with open(out_path, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["Datetime", "cycle_index"] + cols)
-        for day in dates:
-            row = by_day.get(day, {})
-            w.writerow(
-                [day, cycle_at(day)]
-                + [row.get(cid, "") for cid in ids]
-            )
+        csv.writer(f).writerows(signal_csv_rows(dates, by_day, official_cycle))
     n_cells = sum(1 for r in hist)
     print(f"wrote {len(dates)} rows {dates[0]} -> {dates[-1]} "
           f"({n_cells} cells, {len(ids)} metrics)")
 
 
+def write_daily_signals_csv(official_cycle):
+    out_path = os.path.join(DATA_DIR, "blockhorizon_signals_daily.csv")
+    by_day = {}
+    if os.path.exists(out_path) and not os.environ.get("BH_REFRESH_SIGNAL_HISTORY"):
+        with open(out_path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            if reader.fieldnames != SIGNAL_FIELDS:
+                raise ValueError("日线文件列不匹配，请设置 BH_REFRESH_SIGNAL_HISTORY=1 重建。")
+            for row in reader:
+                by_day[row["Datetime"]] = {
+                    chart_id: row[field] for chart_id, field in SIGNAL_METRICS.items()
+                }
+
+    chart_filter = f"in.({','.join(map(str, SIGNAL_METRICS))})"
+    latest = supabase_get("signal_metric_history", {
+        "select": "date", "chart_id": chart_filter, "order": "date.desc", "limit": "1",
+    })
+    if not latest:
+        raise ValueError("未获取到官方 Signal Timeline 日线日期。")
+
+    end_day = latest[0]["date"]
+    start_day = SIGNAL_START
+    if by_day:
+        last_saved = max(by_day)
+        if end_day < last_saved:
+            raise ValueError("官方日线日期早于已保存的数据。")
+        start_day = max(SIGNAL_START, add_days(last_saved, -14))
+
+    hist = supabase_get("signal_metric_history", {
+        "select": "chart_id,date,normalized_value",
+        "chart_id": chart_filter,
+        "and": f"(date.gte.{start_day},date.lte.{end_day})",
+        "order": "date,chart_id",
+    })
+    if not hist or hist[-1]["date"] != end_day:
+        raise ValueError("未获取到最新官方 Signal Timeline 日线记录。")
+    for row in hist:
+        by_day.setdefault(row["date"], {})[row["chart_id"]] = row["normalized_value"]
+
+    dates = sorted(by_day)
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=DATA_DIR, suffix=".tmp", newline="", encoding="utf-8", delete=False
+        ) as f:
+            temp_path = f.name
+            csv.writer(f, lineterminator="\n").writerows(signal_csv_rows(dates, by_day, official_cycle))
+        os.replace(temp_path, out_path)
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+    print(f"wrote {len(dates)} daily rows {dates[0]} -> {dates[-1]} (refreshed {len(hist)} cells)")
+
+
 if __name__ == "__main__":
-    official = main()
-    write_signals_csv(official["cycle_index"])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--daily-signals-only", action="store_true", help="只更新 Signal Timeline 日线文件")
+    args = parser.parse_args()
+    if args.daily_signals_only:
+        cycle = decode(load_bundle(), "blockhorizon-index")
+    else:
+        cycle = main()["cycle_index"]
+        write_signals_csv(cycle)
+    write_daily_signals_csv(cycle)

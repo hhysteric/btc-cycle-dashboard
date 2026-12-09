@@ -1,0 +1,252 @@
+import { PHASES, loadTimeline, phaseFor } from './data.js';
+import { createTimelineChart } from './chart.js';
+import { createSignalTable } from './table.js';
+
+const byId = id => document.getElementById(id);
+const number = new Intl.NumberFormat('zh-CN');
+const score = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
+const chartStatus = byId('chart-status');
+const statusMessage = byId('status-message');
+const retry = byId('retry');
+
+function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function phaseLegend() {
+    return PHASES.map(phase => {
+        const item = element('li');
+        const swatch = element('span', 'legend-swatch');
+        swatch.style.setProperty('--phase-color', phase.color);
+        swatch.setAttribute('aria-hidden', 'true');
+        item.append(swatch, element('span', '', phase.label), element('span', 'legend-range', phase.range));
+        return item;
+    });
+}
+
+function renderSummary({ date, values }, metrics) {
+    const cycle = values.cycle_index;
+    const phase = phaseFor(cycle);
+    const phaseBadge = byId('cycle-phase');
+    byId('cycle-score').textContent = cycle === null ? '—' : score.format(cycle);
+    phaseBadge.hidden = !phase;
+    if (phase) {
+        phaseBadge.dataset.phase = phase.id;
+        phaseBadge.textContent = phase.label;
+    }
+
+    const signals = metrics.slice(1).map(({ key }) => values[key]).filter(value => value !== null);
+    byId('low-count').textContent = signals.length ? signals.filter(value => value < 25).length : '—';
+    byId('signal-count').textContent = '/ ' + signals.length;
+    const sampleDate = byId('sample-date');
+    sampleDate.dateTime = date;
+    sampleDate.textContent = date;
+}
+
+function metricLabels(container, metrics, values) {
+    container.replaceChildren(...metrics.map(metric => {
+        const value = values[metric.key];
+        const phase = phaseFor(value);
+        const row = element('div', 'metric-label');
+        const name = element('span', 'metric-name', metric.label);
+        const reading = element('span', 'metric-score', value === null ? '—' : score.format(value));
+        name.title = metric.name;
+        if (phase) reading.dataset.phase = phase.id;
+        row.append(name, reading);
+        return row;
+    }));
+}
+
+function filterYears(rows, years, monthly) {
+    if (!years) return rows;
+
+    const from = new Date(rows.at(-1).time);
+    if (monthly) {
+        from.setUTCMonth(from.getUTCMonth() - years * 12 + 1);
+    } else {
+        const day = from.getUTCDate();
+        from.setUTCFullYear(from.getUTCFullYear() - years);
+        if (from.getUTCDate() !== day) from.setUTCDate(0);
+    }
+    return rows.filter(row => row.time >= from.getTime());
+}
+
+function setupFullscreen(section, button) {
+    const background = [...document.querySelectorAll('.sidebar, .topbar, .intro, .summary, .content > section, .skip-link')]
+        .filter(part => part !== section);
+
+    function sync() {
+        const active = document.fullscreenElement === section || section.classList.contains('is-expanded');
+        const label = active ? '退出全屏' : '全屏显示图表';
+        button.setAttribute('aria-pressed', String(active));
+        button.setAttribute('aria-label', label);
+        button.title = label;
+    }
+
+    function expandInPage(active) {
+        section.classList.toggle('is-expanded', active);
+        document.body.classList.toggle('has-expanded-chart', active);
+        for (const part of background) part.inert = active;
+        sync();
+        button.focus({ preventScroll: true });
+    }
+
+    button.addEventListener('click', async () => {
+        if (section.classList.contains('is-expanded')) {
+            expandInPage(false);
+        } else if (document.fullscreenElement === section) {
+            await document.exitFullscreen();
+        } else {
+            try {
+                await section.requestFullscreen();
+            } catch {
+                expandInPage(true);
+            }
+        }
+    });
+
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && section.classList.contains('is-expanded')) expandInPage(false);
+    });
+}
+
+function mountChart(section, resolution) {
+    const monthly = resolution === 'monthly';
+    const fragment = byId('chart-template').content.cloneNode(true);
+    section.querySelector('.timeline-header').append(fragment.querySelector('.chart-controls'));
+    section.querySelector('.timeline-footer').before(fragment);
+    const find = selector => section.querySelector(selector);
+    const matrix = find('.matrix');
+    const subtitle = find('.timeline-subtitle');
+    const priceToggle = find('.price-toggle');
+    const priceLabel = find('.price-toggle-label');
+    const expandButton = find('.expand-button');
+    const periodButtons = [...section.querySelectorAll('[data-years]')];
+    const canvas = find('canvas');
+    const instructions = find('.plot-instructions');
+    instructions.id = section.id + '-plot-instructions';
+    canvas.setAttribute('aria-describedby', instructions.id);
+    canvas.setAttribute('aria-label', find('h2').textContent);
+    const chart = createTimelineChart({
+        canvas, resolution,
+        axis: find('.plot-axis'),
+        tooltip: find('.plot-tooltip'),
+        description: find('.plot-description'),
+    });
+    find('.legend').replaceChildren(...phaseLegend());
+    if (monthly) {
+        priceLabel.textContent = 'BTC 月均价';
+        find('.matrix-reading').textContent = '最近月均';
+        find('.matrix-period').textContent = '自然月';
+    }
+    setupFullscreen(section, expandButton);
+
+    let rows;
+    let metrics;
+    let years = 0;
+    let showPrice = true;
+    let hasPrices = false;
+
+    function render() {
+        const visibleRows = filterYears(rows, years, monthly);
+        const formatDate = ({ date }) => monthly ? date.slice(0, 7) : date;
+        const start = formatDate(visibleRows[0]);
+        const end = formatDate(visibleRows.at(-1));
+        const dateRange = start === end ? end : start + ' – ' + end;
+        const unit = monthly ? '个月' : '个采样日';
+        subtitle.textContent = dateRange + ' · ' + number.format(visibleRows.length) + ' ' + unit;
+        priceToggle.setAttribute('aria-pressed', String(showPrice && hasPrices));
+        chart.render(visibleRows, metrics, showPrice && hasPrices);
+    }
+
+    for (const control of periodButtons) {
+        control.addEventListener('click', () => {
+            years = Number(control.dataset.years);
+            for (const period of periodButtons) period.setAttribute('aria-pressed', String(period === control));
+            render();
+        });
+    }
+    priceToggle.addEventListener('click', () => {
+        showPrice = !showPrice;
+        render();
+    });
+
+    return (sourceRows, sourceMetrics) => {
+        rows = sourceRows;
+        metrics = sourceMetrics;
+        hasPrices = rows.some(row => row.price !== null);
+        priceToggle.disabled = !hasPrices;
+        if (!hasPrices) priceLabel.textContent = 'BTC 价格暂不可用';
+        for (const control of periodButtons) control.disabled = false;
+        expandButton.disabled = false;
+        metricLabels(find('.matrix-labels'), metrics, rows.at(-1).values);
+        matrix.hidden = false;
+        render();
+    };
+}
+
+const showDailyChart = mountChart(byId('timeline'), 'daily');
+const showMonthlyChart = mountChart(byId('monthly'), 'monthly');
+const signalTable = createSignalTable({
+    table: byId('table'),
+    count: byId('table-count'),
+    previous: byId('table-previous'),
+    next: byId('table-next'),
+});
+const frequencies = [...document.querySelectorAll('[data-granularity]')];
+const tableNote = byId('table-frequency-note');
+const sectionLinks = [...document.querySelectorAll('.side-nav a')];
+
+function syncNavigation() {
+    const current = sectionLinks.find(link => link.hash === location.hash) ?? sectionLinks[0];
+    for (const link of sectionLinks) {
+        if (link === current) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+    }
+}
+
+async function initialize() {
+    chartStatus.hidden = false;
+    retry.hidden = true;
+    statusMessage.textContent = '正在加载信号数据…';
+
+    let data;
+    try {
+        data = await loadTimeline();
+    } catch (error) {
+        statusMessage.textContent = '无法加载日线信号，请重试。';
+        retry.hidden = false;
+        console.warn('Block Horizon:', error.message);
+        return;
+    }
+
+    const { csv, rows, monthly, weekly, metrics } = data;
+    renderSummary(rows.at(-1), metrics);
+    byId('download-signals').href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    for (const part of document.querySelectorAll('[data-after-load]')) part.hidden = false;
+    chartStatus.hidden = true;
+    showDailyChart(rows, metrics);
+    showMonthlyChart(monthly, metrics);
+    signalTable.render(rows, metrics, 'daily');
+
+    for (const button of frequencies) {
+        button.addEventListener('click', () => {
+            for (const frequency of frequencies) frequency.setAttribute('aria-pressed', String(frequency === button));
+            const weeklyMode = button.dataset.granularity === 'weekly';
+            tableNote.textContent = weeklyMode ? '每周取最后一条日记录' : '按 UTC 日期倒序排列';
+            signalTable.render(weeklyMode ? weekly : rows, metrics, button.dataset.granularity);
+        });
+    }
+
+    const target = document.getElementById(location.hash.slice(1));
+    if (target?.matches('[data-after-load]')) target.scrollIntoView();
+}
+
+window.addEventListener('hashchange', syncNavigation);
+syncNavigation();
+retry.addEventListener('click', initialize);
+initialize();

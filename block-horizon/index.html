@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0d111b">
+    <meta name="description" content="用 Block Horizon 的 16 项链上信号和综合周期指数回看比特币周期，对照 BTC 历史价格。">
+    <title>Block Horizon Signal Timeline</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="main.js"></script>
+</head>
+<body>
+    <a class="skip-link" href="#content">跳到内容</a>
+    <aside class="sidebar" aria-label="站点导航">
+        <a class="brand" href="./" aria-label="Block Horizon 首页">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span>Block Horizon</span>
+        </a>
+        <nav class="side-nav" aria-label="本页导航">
+            <a class="nav-link" href="#timeline" aria-current="location">
+                <span class="icon icon-timeline" aria-hidden="true"></span>日线热力图
+            </a>
+            <a class="nav-link" href="#monthly" data-after-load hidden>
+                <span class="icon icon-month" aria-hidden="true"></span>月均热力图
+            </a>
+            <a class="nav-link" href="#signal-table" data-after-load hidden>
+                <span class="icon icon-table" aria-hidden="true"></span>日线／周线表
+            </a>
+            <a class="nav-link" href="#methodology">
+                <span class="icon icon-method" aria-hidden="true"></span>指标说明
+            </a>
+        </nav>
+        <a class="nav-link dashboard-link" href="https://hhysteric.github.io/btc-cycle-dashboard/">
+            <span class="icon icon-back" aria-hidden="true">←</span><span>BTC 周期看板</span>
+        </a>
+    </aside>
+
+    <div class="workspace">
+        <header class="topbar">
+            <span class="topbar-topic"><span class="bitcoin-mark" aria-hidden="true">₿</span> Bitcoin <span class="topic-separator" aria-hidden="true">/</span> 链上周期</span>
+            <a class="source-link" href="https://charts.blockhorizon.io/signals" target="_blank" rel="noopener noreferrer">
+                官方来源 <span aria-hidden="true">↗</span><span class="visually-hidden">（新窗口）</span>
+            </a>
+        </header>
+
+        <main class="content" id="content">
+            <header class="intro">
+                <h1>Block Horizon <span>Signal Timeline</span></h1>
+                <p>用 16 项链上信号回看比特币周期，对照 BTC 历史价格。</p>
+            </header>
+
+            <dl class="summary" aria-label="最新信号概览">
+                <div class="summary-card">
+                    <dt>综合周期指数</dt>
+                    <dd class="summary-reading">
+                        <span class="summary-figure" id="cycle-score">—</span><span class="summary-unit">/ 100</span>
+                        <span class="phase-badge" id="cycle-phase" hidden></span>
+                    </dd>
+                </div>
+                <div class="summary-card">
+                    <dt>评分低于 25 的信号</dt>
+                    <dd class="summary-reading"><span class="summary-figure" id="low-count">—</span><span class="summary-unit" id="signal-count">/ 16</span></dd>
+                </div>
+                <div class="summary-card summary-sample">
+                    <dt>最新日线<span class="summary-frequency">UTC</span></dt>
+                    <dd class="summary-reading"><time class="summary-figure summary-date" id="sample-date">—</time></dd>
+                </div>
+            </dl>
+
+            <section class="timeline" id="timeline" aria-labelledby="timeline-title">
+                <header class="timeline-header">
+                    <div>
+                        <h2 id="timeline-title">日线信号热力图</h2>
+                        <p class="timeline-subtitle">逐日归一化评分</p>
+                    </div>
+                </header>
+                <div class="chart-status" id="chart-status" role="status">
+                    <p id="status-message">正在加载信号数据…</p>
+                    <button type="button" class="retry-button" id="retry" hidden>重新加载</button>
+                </div>
+                <footer class="timeline-footer">
+                    <span>综合指数置顶，其他信号按最新评分降序排列</span>
+                    <a id="download-signals" href="../data/blockhorizon_signals_daily.csv" download="blockhorizon_signals_daily.csv">下载日线 CSV <span aria-hidden="true">↓</span></a>
+                </footer>
+                <noscript><p class="no-script">请启用 JavaScript 查看热力图。</p></noscript>
+            </section>
+
+            <section class="timeline timeline-secondary" id="monthly" aria-labelledby="monthly-title" data-after-load hidden>
+                <header class="timeline-header">
+                    <div>
+                        <h2 id="monthly-title">月均信号热力图</h2>
+                        <p class="timeline-subtitle">按 UTC 自然月计算日线均值</p>
+                    </div>
+                </header>
+                <footer class="timeline-footer">
+                    <span>当月均值截至最新日线，缺失值不计入平均。</span>
+                </footer>
+            </section>
+
+            <section class="timeline timeline-secondary" id="signal-table" aria-labelledby="table-title" data-after-load hidden>
+                <header class="timeline-header table-heading">
+                    <div>
+                        <h2 id="table-title">日线／周线数据表</h2>
+                        <p class="timeline-subtitle" id="table-frequency-note">按 UTC 日期倒序排列</p>
+                    </div>
+                    <div class="periods" role="group" aria-label="表格周期">
+                        <button type="button" data-granularity="daily" aria-pressed="true">日线</button>
+                        <button type="button" data-granularity="weekly" aria-pressed="false">周线</button>
+                    </div>
+                </header>
+                <div class="table-scroll" role="region" tabindex="0" aria-label="信号评分，可横向滚动">
+                    <table class="signal-table" id="table" aria-labelledby="table-title">
+                        <thead></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <footer class="timeline-footer table-footer">
+                    <span id="table-count" aria-live="polite"></span>
+                    <div class="table-pagination">
+                        <button type="button" class="retry-button" id="table-previous" disabled>上一页</button>
+                        <button type="button" class="retry-button" id="table-next" disabled>下一页</button>
+                    </div>
+                </footer>
+            </section>
+
+            <section class="methodology" id="methodology" aria-labelledby="methodology-title">
+                <h2 id="methodology-title">指标说明</h2>
+                <dl>
+                    <div>
+                        <dt>综合周期指数</dt>
+                        <dd>Cycle Index 由 Block Horizon 按周发布。每个 UTC 交易日沿用当天或之前最近一期周值，月均图对沿用后的日值求平均。</dd>
+                    </div>
+                    <div>
+                        <dt>链上信号评分</dt>
+                        <dd>采用官方 0–100 归一化日评分。月均使用当月有效日值。周线取每个 UTC 周一至周日内最后一条日记录。</dd>
+                    </div>
+                    <div>
+                        <dt>BTC 价格走势</dt>
+                        <dd>日线取当天或此前 40 天内最近的 BTC 美元收盘价，月均图取这些日价格的算术平均。橙线以对数比例显示走势。</dd>
+                    </div>
+                </dl>
+            </section>
+        </main>
+    </div>
+
+    <template id="chart-template">
+        <div class="chart-controls">
+            <div class="periods" role="group" aria-label="时间范围">
+                <button type="button" data-years="0" aria-pressed="true" disabled>全部</button>
+                <button type="button" data-years="5" aria-pressed="false" disabled>5 年</button>
+                <button type="button" data-years="2" aria-pressed="false" disabled>2 年</button>
+                <button type="button" data-years="1" aria-pressed="false" disabled>1 年</button>
+            </div>
+            <button type="button" class="expand-button" aria-label="全屏显示图表" aria-pressed="false" title="全屏显示图表" disabled>
+                <span class="icon icon-expand" aria-hidden="true"></span>
+            </button>
+        </div>
+        <div class="legend-bar">
+            <ul class="legend" aria-label="信号评分图例"></ul>
+            <button type="button" class="price-toggle" aria-pressed="true" disabled>
+                <span class="price-swatch" aria-hidden="true"></span><span class="price-toggle-label">BTC 价格</span><span class="switch" aria-hidden="true"></span>
+            </button>
+        </div>
+        <div class="matrix" hidden>
+            <div class="matrix-head"><span>链上指标</span><span class="matrix-reading">最新</span></div>
+            <div class="matrix-time"><span class="matrix-period">采样日期</span><span>UTC</span></div>
+            <div class="matrix-labels"></div>
+            <div class="matrix-visual">
+                <div class="plot-frame">
+                    <canvas tabindex="0" role="img" aria-label="链上信号热力图">
+                        此浏览器无法绘制热力图。可下载日线 CSV 查看数据。
+                    </canvas>
+                    <div class="plot-tooltip" hidden></div>
+                </div>
+                <div class="plot-axis" aria-hidden="true"></div>
+            </div>
+        </div>
+        <p class="plot-instructions visually-hidden">用方向键查看各采样点与指标，用 Home 和 End 跳至首个和最后一个采样点。</p>
+        <p class="plot-description visually-hidden" aria-live="polite"></p>
+    </template>
+</body>
+</html>

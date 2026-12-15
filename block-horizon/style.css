@@ -264,6 +264,27 @@ p, h1, h2, dl, dd { margin: 0; }
 .tooltip-phase { padding: 1px 5px; border-radius: 4px; color: var(--chip-ink, var(--secondary)); background: var(--chip-fill, transparent); font-size: 10px; }
 .tooltip-price { margin-top: 5px; color: var(--gold); font: 400 10px var(--mono); }
 
+.zoom-actions { display: flex; align-items: center; align-self: start; gap: 4px; }
+.zoom-label { margin-right: 3px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.zoom-actions button { min-width: 26px; min-height: 26px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: #0f1420; color: var(--secondary); font-size: 14px; line-height: 1; white-space: nowrap; }
+.zoom-actions .zoom-reset { font-size: 10px; }
+.zoom-actions button:hover:enabled { border-color: #555d79; background: #262940; color: var(--text); }
+.zoom-actions button:disabled { opacity: .45; }
+.range-navigator { min-width: 0; padding: 0 17px 6px; }
+.range-track { position: relative; height: 26px; cursor: pointer; touch-action: pan-y; user-select: none; }
+.range-track::before { content: ''; position: absolute; inset: 7px 0; border: 1px solid var(--border); border-radius: 4px; background: repeating-linear-gradient(90deg, #252b3d 0 1px, #0f1420 1px 10%); pointer-events: none; }
+.range-window { position: absolute; top: 7px; bottom: 7px; border-radius: 3px; background: #413c67; box-shadow: inset 0 0 0 1px #635b91; cursor: grab; }
+.range-window:active { cursor: grabbing; }
+.range-handle { position: absolute; top: 50%; width: 22px; height: 26px; transform: translateY(-50%); border-radius: 4px; cursor: ew-resize; }
+.range-start { right: 100%; }
+.range-end { left: 100%; }
+.range-handle::before { content: ''; position: absolute; inset-block: 4px; width: 10px; border: 1px solid #726ba7; border-radius: 3px; background: repeating-linear-gradient(90deg, #8c84c1 0 1px, transparent 1px 3px) center / 4px 8px no-repeat #302d4e; }
+.range-start::before { right: 1px; }
+.range-end::before { left: 1px; }
+.range-handle:hover::before, .range-handle:focus-visible::before { border-color: #b5a8f4; background-color: #514978; }
+.range-handle[aria-disabled='true'] { cursor: default; opacity: .48; }
+.range-domain { display: flex; justify-content: space-between; color: var(--muted); font: 400 9px / 1.3 var(--mono); white-space: nowrap; }
+
 .timeline-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 35px; padding: 7px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
 .timeline-footer a { display: inline-flex; align-items: center; min-height: 24px; white-space: nowrap; color: var(--secondary); }
 .timeline-footer a:hover { color: var(--text); }
@@ -293,8 +314,8 @@ p, h1, h2, dl, dd { margin: 0; }
 
 .timeline:fullscreen, .timeline.is-expanded { overflow: auto; padding: clamp(16px, 3vw, 44px); border: 0; border-radius: 0; }
 .timeline.is-expanded { position: fixed; inset: 0; z-index: 5; }
-.timeline:fullscreen .plot-frame canvas, .timeline.is-expanded .plot-frame canvas { height: max(calc(var(--row-height) * 17), calc(100dvh - 255px)); }
-.timeline:fullscreen .matrix-labels, .timeline.is-expanded .matrix-labels { display: grid; grid-template-rows: repeat(17, 1fr); height: max(calc(var(--row-height) * 17), calc(100dvh - 255px)); }
+.timeline:fullscreen .plot-frame canvas, .timeline.is-expanded .plot-frame canvas { height: max(calc(var(--row-height) * 17), calc(100dvh - 300px)); }
+.timeline:fullscreen .matrix-labels, .timeline.is-expanded .matrix-labels { display: grid; grid-template-rows: repeat(17, 1fr); height: max(calc(var(--row-height) * 17), calc(100dvh - 300px)); }
 .timeline:fullscreen .metric-label, .timeline.is-expanded .metric-label { height: auto; }
 body.has-expanded-chart { overflow: hidden; }
 
@@ -360,6 +381,8 @@ body.has-expanded-chart { overflow: hidden; }
     .metric-score { flex-basis: 17px; font-size: 9px; }
     .timeline-average .metric-score { flex-basis: 30px; }
     .plot-axis, .timeline-footer { font-size: 9px; }
+    .zoom-label { display: none; }
+    .range-domain { font-size: 8px; }
     .signal-table .table-date { min-width: 115px; }
     .table-pagination button { font-size: 11px; }
     .methodology dl { grid-template-columns: 1fr; gap: 8px; }

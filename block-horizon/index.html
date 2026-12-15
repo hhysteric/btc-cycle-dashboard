@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261209c">
-    <script type="module" src="main.js?v=20261209c"></script>
+    <link rel="stylesheet" href="style.css?v=20261215">
+    <script type="module" src="main.js?v=20261215"></script>
 </head>
 <body>
     <a class="skip-link" href="#content">跳到内容</a>
@@ -195,6 +195,21 @@
                     <div class="plot-tooltip" hidden></div>
                 </div>
                 <div class="plot-axis" aria-hidden="true"></div>
+            </div>
+            <div class="zoom-actions" role="group" aria-label="时间缩放">
+                <span class="zoom-label" aria-hidden="true">缩放</span>
+                <button type="button" class="zoom-out" aria-label="缩小时间轴" title="缩小时间轴" disabled>−</button>
+                <button type="button" class="zoom-in" aria-label="放大时间轴" title="放大时间轴" disabled>+</button>
+                <button type="button" class="zoom-reset" aria-label="恢复全部日期" title="恢复全部日期" disabled>重置</button>
+            </div>
+            <div class="range-navigator">
+                <div class="range-track" role="group" aria-label="可见时间范围" title="拖动两端调整范围，拖动选中区域平移">
+                    <div class="range-window">
+                        <div class="range-handle range-start" role="slider" tabindex="0" aria-label="开始日期"></div>
+                        <div class="range-handle range-end" role="slider" tabindex="0" aria-label="结束日期"></div>
+                    </div>
+                </div>
+                <div class="range-domain" aria-hidden="true"><span class="range-first-date"></span><span class="range-last-date"></span></div>
             </div>
         </div>
         <p class="plot-instructions visually-hidden">用方向键查看各采样点与指标，用 Home 和 End 跳至首个和最后一个采样点。</p>

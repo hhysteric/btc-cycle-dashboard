@@ -1,5 +1,6 @@
 import { PHASES, loadTimeline, phaseFor } from './data.js?v=20261209c';
 import { createTimelineChart, sampleEnd } from './chart.js?v=20261209c';
+import { createRangeControl } from './range.js?v=20261215';
 import { createSignalTable } from './table.js?v=20261209c';
 
 const byId = id => document.getElementById(id);
@@ -60,8 +61,8 @@ function metricLabels(container, metrics, values) {
     }));
 }
 
-function filterYears(rows, years, monthly) {
-    if (!years) return rows;
+function presetStart(rows, years, monthly) {
+    if (!years) return 0;
 
     const from = new Date(rows.at(-1).time);
     if (monthly) {
@@ -71,7 +72,7 @@ function filterYears(rows, years, monthly) {
         from.setUTCFullYear(from.getUTCFullYear() - years);
         if (from.getUTCDate() !== day) from.setUTCDate(0);
     }
-    return rows.filter(row => row.time >= from.getTime());
+    return Math.min(rows.findIndex(row => row.time >= from.getTime()), Math.max(0, rows.length - 2));
 }
 
 function setupFullscreen(section, button) {
@@ -118,6 +119,7 @@ function mountChart(section, resolution) {
     const monthly = resolution === 'monthly';
     const averaged = resolution !== 'daily';
     const unit = { daily: '个采样日', monthly: '个月', weekly: '周' }[resolution];
+    const formatDate = ({ date }) => monthly ? date.slice(0, 7) : date;
     const fragment = byId('chart-template').content.cloneNode(true);
     section.querySelector('.timeline-header').append(fragment.querySelector('.chart-controls'));
     section.querySelector('.timeline-footer').before(fragment);
@@ -128,6 +130,9 @@ function mountChart(section, resolution) {
     const priceLabel = find('.price-toggle-label');
     const scaleButton = find('.scale-button');
     const expandButton = find('.expand-button');
+    const zoomIn = find('.zoom-in');
+    const zoomOut = find('.zoom-out');
+    const zoomReset = find('.zoom-reset');
     const periodButtons = [...section.querySelectorAll('[data-years]')];
     const canvas = find('canvas');
     const instructions = find('.plot-instructions');
@@ -150,17 +155,23 @@ function mountChart(section, resolution) {
     let rows;
     let metrics;
     let prices;
-    let years = 0;
+    let firstIndex = 0;
+    let lastIndex = 0;
+    let renderFrame = 0;
+    const presets = new Map();
     let showPrice = true;
     let logarithmic = true;
 
     function render() {
-        const visibleRows = filterYears(rows, years, monthly);
-        const formatDate = ({ date }) => monthly ? date.slice(0, 7) : date;
+        const visibleRows = rows.slice(firstIndex, lastIndex + 1);
         const start = formatDate(visibleRows[0]);
         const end = formatDate(visibleRows.at(-1));
         const dateRange = start === end ? end : start + ' – ' + end;
         subtitle.textContent = dateRange + ' · ' + number.format(visibleRows.length) + ' ' + unit;
+        const activePreset = lastIndex === rows.length - 1 && periodButtons.find(button => presets.get(button) === firstIndex);
+        for (const button of periodButtons) button.setAttribute('aria-pressed', String(button === activePreset));
+        zoomIn.disabled = visibleRows.length <= 2;
+        zoomOut.disabled = zoomReset.disabled = visibleRows.length === rows.length;
 
         let visiblePrices = visibleRows;
         if (averaged) {
@@ -180,11 +191,35 @@ function mountChart(section, resolution) {
         chart.render(visibleRows, metrics, priceVisible, visiblePrices, logarithmic ? 'log' : 'linear');
     }
 
+    function updateRange(first, last) {
+        firstIndex = first;
+        lastIndex = last;
+        if (!renderFrame) {
+            renderFrame = requestAnimationFrame(() => {
+                renderFrame = 0;
+                render();
+            });
+        }
+    }
+
+    const range = createRangeControl({
+        track: find('.range-track'),
+        window: find('.range-window'),
+        startHandle: find('.range-start'),
+        endHandle: find('.range-end'),
+        onChange: updateRange,
+    });
+    const zoomStep = 1.6;
+    zoomIn.addEventListener('click', () => range.zoom(zoomStep));
+    zoomOut.addEventListener('click', () => range.zoom(1 / zoomStep));
+    zoomReset.addEventListener('click', () => range.reset());
+
     for (const control of periodButtons) {
         control.addEventListener('click', () => {
-            years = Number(control.dataset.years);
-            for (const period of periodButtons) period.setAttribute('aria-pressed', String(period === control));
-            render();
+            const first = presets.get(control);
+            const last = rows.length - 1;
+            range.setRange(first, last);
+            updateRange(first, last);
         });
     }
     priceToggle.addEventListener('click', () => {
@@ -200,7 +235,15 @@ function mountChart(section, resolution) {
         rows = sourceRows;
         metrics = sourceMetrics;
         prices = sourcePrices;
-        for (const control of periodButtons) control.disabled = false;
+        firstIndex = 0;
+        lastIndex = rows.length - 1;
+        range.setRows(rows, time => sampleEnd(time, resolution));
+        find('.range-first-date').textContent = formatDate(rows[0]);
+        find('.range-last-date').textContent = formatDate(rows.at(-1));
+        for (const control of periodButtons) {
+            presets.set(control, presetStart(rows, Number(control.dataset.years), monthly));
+            control.disabled = false;
+        }
         expandButton.disabled = false;
         metricLabels(find('.matrix-labels'), metrics, rows.at(-1).values);
         matrix.hidden = false;

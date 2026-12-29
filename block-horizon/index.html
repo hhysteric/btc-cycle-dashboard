@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20261215">
-    <script type="module" src="main.js?v=20261215"></script>
+    <link rel="stylesheet" href="style.css?v=20261229">
+    <script type="module" src="main.js?v=20261229"></script>
 </head>
 <body>
     <a class="skip-link" href="#content">跳到内容</a>
@@ -68,8 +68,12 @@
                     <dd class="summary-reading"><span class="summary-figure" id="low-count">—</span><span class="summary-unit" id="signal-count">/ 16</span></dd>
                 </div>
                 <div class="summary-card summary-sample">
-                    <dt>最新日线<span class="summary-frequency">UTC</span></dt>
+                    <dt>
+                        <span>最新日线 <span class="summary-frequency">UTC</span></span>
+                        <button type="button" id="refresh" title="页面打开时每 30 分钟检查一次" disabled>刷新数据</button>
+                    </dt>
                     <dd class="summary-reading"><time class="summary-figure summary-date" id="sample-date">—</time></dd>
+                    <dd id="refresh-status" role="status" hidden></dd>
                 </div>
             </dl>
 

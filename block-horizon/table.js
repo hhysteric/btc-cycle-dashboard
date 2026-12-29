@@ -1,4 +1,4 @@
-import { phaseFor } from './data.js?v=20261209c';
+import { phaseFor } from './data.js?v=20261229';
 
 const pageSize = 20;
 const number = new Intl.NumberFormat('zh-CN');
@@ -113,8 +113,10 @@ export function createSignalTable({ table, count, previous, next }) {
         render(nextRows, nextMetrics, granularity) {
             rows = nextRows;
             metrics = nextMetrics;
-            labels = granularityLabels.get(granularity) ?? granularityLabels.get('daily');
-            page = 0;
+            const nextLabels = granularityLabels.get(granularity) ?? granularityLabels.get('daily');
+            const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+            page = labels === nextLabels ? Math.min(page, lastPage) : 0;
+            labels = nextLabels;
             drawHeader();
             drawPage();
         },

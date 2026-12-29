@@ -21,6 +21,7 @@
 3. data/blockhorizon_signals_daily.csv —— 同一格式，保留 16 个公开指标的官方逐日值。
    从 2012-01-01 开始；cycle_index 沿用对应日期当时可用的最新周频值。
    日常更新回查最近两周。设置 BH_REFRESH_SIGNAL_HISTORY=1 可重建全部日线。
+   BH_CATCH_UP=true 时，仅在最近两周有已结束的 UTC 日缺数据时补跑。
 
 用法:
     python scripts/make_blockhorizon_index.py            # 优先读本地 bh-bundle.json
@@ -279,6 +280,27 @@ def write_signals_csv(official_cycle):
           f"({n_cells} cells, {len(ids)} metrics)")
 
 
+def valid_score(value):
+    try:
+        return 0 <= float(value) <= 100
+    except (TypeError, ValueError):
+        return False
+
+
+def missing_signal_days(today):
+    """检查前 14 个完整 UTC 日，零分也算有效记录。"""
+    missing = {(today - datetime.timedelta(days=n)).isoformat() for n in range(1, 15)}
+    path = os.path.join(DATA_DIR, "blockhorizon_signals_daily.csv")
+    if not os.path.exists(path):
+        return missing
+    with open(path, newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            day = row["Datetime"]
+            if day in missing and all(valid_score(row.get(field)) for field in SIGNAL_FIELDS[1:]):
+                missing.remove(day)
+    return missing
+
+
 def write_daily_signals_csv(official_cycle):
     out_path = os.path.join(DATA_DIR, "blockhorizon_signals_daily.csv")
     by_day = {}
@@ -316,7 +338,8 @@ def write_daily_signals_csv(official_cycle):
     if not hist or hist[-1]["date"] != end_day:
         raise ValueError("未获取到最新官方 Signal Timeline 日线记录。")
     for row in hist:
-        by_day.setdefault(row["date"], {})[row["chart_id"]] = row["normalized_value"]
+        if valid_score(row["normalized_value"]):
+            by_day.setdefault(row["date"], {})[row["chart_id"]] = row["normalized_value"]
 
     dates = sorted(by_day)
     temp_path = None
@@ -337,9 +360,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--daily-signals-only", action="store_true", help="只更新 Signal Timeline 日线文件")
     args = parser.parse_args()
+    today = datetime.datetime.now(datetime.UTC).date()
+    if os.environ.get("BH_CATCH_UP") == "true" and not missing_signal_days(today):
+        print("Block Horizon 日线已覆盖最近 14 个完整 UTC 日。")
+        sys.exit(0)
     if args.daily_signals_only:
         cycle = decode(load_bundle(), "blockhorizon-index")
     else:
         cycle = main()["cycle_index"]
         write_signals_csv(cycle)
     write_daily_signals_csv(cycle)
+    missing = missing_signal_days(today)
+    if missing:
+        print("::warning::Block Horizon 日线仍缺少完整评分：" + ", ".join(sorted(missing)))

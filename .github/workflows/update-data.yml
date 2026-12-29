@@ -1,10 +1,11 @@
 name: Update BTC data
 
-# 每天 UTC 01:07 自动增量更新行情数据（错开整点，减轻数据源压力）
+# UTC 01:07 更新全站，07:37 和 13:37 仅补查 Block Horizon 近期缺失的日线。
 # 也可在 Actions 页面手动触发
 on:
   schedule:
     - cron: "7 1 * * *"
+    - cron: "37 7,13 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      BH_CATCH_UP: ${{ github.event.schedule == '37 7,13 * * *' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,23 +30,29 @@ jobs:
           python-version: "3.12"
 
       - name: Run incremental update (行情)
+        if: env.BH_CATCH_UP != 'true'
         run: python scripts/update_data.py
 
       - name: Run incremental update (链上 MVRV / 已实现价格 / NUPL, CryptoQuant)
+        if: env.BH_CATCH_UP != 'true'
         env:
           CRYPTOQUANT_KEY: ${{ secrets.CRYPTOQUANT_KEY }}
         run: python scripts/update_onchain.py
 
       - name: Run incremental update (ETF 资金流, Farside)
+        if: env.BH_CATCH_UP != 'true'
         run: python scripts/update_etf.py
 
       - name: Run incremental update (BTC/AAPL 比率, Market Data)
+        if: env.BH_CATCH_UP != 'true'
         run: python scripts/update_btc_aapl.py
 
       - name: Run incremental update (BTC.D / USDT.D Dominance, CoinGecko)
+        if: env.BH_CATCH_UP != 'true'
         run: python scripts/update_dominance.py
 
       - name: Run incremental update (URPD, CryptoQuant)
+        if: env.BH_CATCH_UP != 'true'
         env:
           CRYPTOQUANT_KEY: ${{ secrets.CRYPTOQUANT_KEY }}
         run: python scripts/update_urpd.py
@@ -51,11 +60,11 @@ jobs:
       # Block Horizon（Cycle Index + Signal Timeline 采样及日线）：数据源为官方公开 Supabase。
       # 放在本地数据更新之后，local_index 复算才用得上当天的行情/链上数据；
       # BH_REFRESH=1 强制重新下载 bundle（runner 上没有本地缓存，且防止沿用旧数据）。
-      # continue-on-error：第三方源偶发故障不应阻断其他数据的每日提交。
+      # 全站更新时保留其他来源的提交，单独补查时直接报告失败。
       - name: Run update (Block Horizon Cycle Index + Signal Timeline daily history)
         env:
           BH_REFRESH: "1"
-        continue-on-error: true
+        continue-on-error: ${{ env.BH_CATCH_UP != 'true' }}
         run: python scripts/make_blockhorizon_index.py
 
       - name: Commit changes if any

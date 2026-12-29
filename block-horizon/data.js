@@ -154,6 +154,19 @@ function weeklyCloses(rows) {
     return [...weeks.values()];
 }
 
+// Match the updater's window of 14 completed UTC days, excluding an open day.
+export function hasRecentGap(rows, now = Date.now()) {
+    const today = Math.floor(now / dayMilliseconds) * dayMilliseconds;
+    let index = rows.findLastIndex(row => row.time < today);
+    for (let days = 1; days <= 14; days++, index--) {
+        const row = rows[index];
+        if (row?.time !== today - days * dayMilliseconds || Object.values(row.values).includes(null)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 async function fetchCsv(url, label) {
     const response = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout?.(10_000) });
     if (!response.ok) throw new Error(`${label}加载失败（HTTP ${response.status}）。`);
@@ -170,14 +183,27 @@ async function readData(filename, label, parse) {
     }
 }
 
-export async function loadTimeline() {
+export async function loadTimeline(previous = null, force = false) {
+    // A fresh URL also bypasses cached responses at the static host on manual checks.
+    const version = force ? Date.now() : Math.floor(Date.now() / (30 * 60_000));
     const [signalsFile, pricesFile] = await Promise.all([
-        readData('blockhorizon_signals_daily.csv', '日线信号', parseSignals),
-        readData('btc_historical.csv', 'BTC 价格', parsePrices).catch(() => ({ rows: [] })),
+        readData(`blockhorizon_signals_daily.csv?v=${version}`, '日线信号', parseSignals),
+        readData(`btc_historical.csv?v=${version}`, 'BTC 价格', parsePrices).catch(() => ({ rows: [] })),
     ]);
 
     const { csv, rows } = signalsFile;
-    const { rows: prices } = pricesFile;
+    if (previous && rows.at(-1).time < previous.rows.at(-1).time) {
+        throw new Error('收到的日线早于当前版本。');
+    }
+    let prices = pricesFile.rows;
+    if (previous) {
+        const oldPrices = previous.prices;
+        if (!prices.length || prices.at(-1).time < oldPrices.at(-1)?.time) prices = oldPrices;
+        const samePrices = prices.length === oldPrices.length && prices.every(({ time, price }, i) =>
+            time === oldPrices[i].time && price === oldPrices[i].price
+        );
+        if (csv === previous.csv && samePrices) return previous;
+    }
     alignPrices(rows, prices);
     const latestValues = rows.at(-1).values;
     const [cycleIndex, ...signals] = METRICS;

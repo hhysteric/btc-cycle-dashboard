@@ -1,7 +1,7 @@
-import { PHASES, loadTimeline, phaseFor } from './data.js?v=20261209c';
-import { createTimelineChart, sampleEnd } from './chart.js?v=20261209c';
+import { PHASES, hasRecentGap, loadTimeline, phaseFor } from './data.js?v=20261229';
+import { createTimelineChart, sampleEnd } from './chart.js?v=20261229';
 import { createRangeControl } from './range.js?v=20261215';
-import { createSignalTable } from './table.js?v=20261209c';
+import { createSignalTable } from './table.js?v=20261229';
 
 const byId = id => document.getElementById(id);
 const number = new Intl.NumberFormat('zh-CN');
@@ -9,6 +9,8 @@ const score = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 const chartStatus = byId('chart-status');
 const statusMessage = byId('status-message');
 const retry = byId('retry');
+const refreshButton = byId('refresh');
+const refreshStatus = byId('refresh-status');
 
 function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -162,13 +164,18 @@ function mountChart(section, resolution) {
     let showPrice = true;
     let logarithmic = true;
 
+    function selectedPreset() {
+        if (!rows || lastIndex !== rows.length - 1) return null;
+        return periodButtons.find(button => presets.get(button) === firstIndex);
+    }
+
     function render() {
         const visibleRows = rows.slice(firstIndex, lastIndex + 1);
         const start = formatDate(visibleRows[0]);
         const end = formatDate(visibleRows.at(-1));
         const dateRange = start === end ? end : start + ' – ' + end;
         subtitle.textContent = dateRange + ' · ' + number.format(visibleRows.length) + ' ' + unit;
-        const activePreset = lastIndex === rows.length - 1 && periodButtons.find(button => presets.get(button) === firstIndex);
+        const activePreset = selectedPreset();
         for (const button of periodButtons) button.setAttribute('aria-pressed', String(button === activePreset));
         zoomIn.disabled = visibleRows.length <= 2;
         zoomOut.disabled = zoomReset.disabled = visibleRows.length === rows.length;
@@ -232,11 +239,12 @@ function mountChart(section, resolution) {
     });
 
     return (sourceRows, sourceMetrics, sourcePrices = []) => {
+        const preset = selectedPreset();
+        const startTime = rows?.[firstIndex].time;
+        const endTime = rows?.[lastIndex].time;
         rows = sourceRows;
         metrics = sourceMetrics;
         prices = sourcePrices;
-        firstIndex = 0;
-        lastIndex = rows.length - 1;
         range.setRows(rows, time => sampleEnd(time, resolution));
         find('.range-first-date').textContent = formatDate(rows[0]);
         find('.range-last-date').textContent = formatDate(rows.at(-1));
@@ -244,6 +252,20 @@ function mountChart(section, resolution) {
             presets.set(control, presetStart(rows, Number(control.dataset.years), monthly));
             control.disabled = false;
         }
+        // Presets follow the latest date. A manually selected window stays on the same dates.
+        firstIndex = 0;
+        lastIndex = rows.length - 1;
+        if (preset) {
+            firstIndex = presets.get(preset);
+        } else if (startTime !== undefined) {
+            const first = rows.findIndex(row => row.time >= startTime);
+            const last = rows.findLastIndex(row => row.time <= endTime);
+            if (first >= 0 && first < last) {
+                firstIndex = first;
+                lastIndex = last;
+            }
+        }
+        range.setRange(firstIndex, lastIndex);
         expandButton.disabled = false;
         metricLabels(find('.matrix-labels'), metrics, rows.at(-1).values);
         matrix.hidden = false;
@@ -272,51 +294,100 @@ function syncNavigation() {
     }
 }
 
-async function initialize() {
-    chartStatus.hidden = false;
-    retry.hidden = true;
-    statusMessage.textContent = '正在加载信号数据…';
+let currentData = null;
+let frequency = 'daily';
+let checking = false;
+let lastCheck = 0;
+let feedbackTimer;
+const refreshInterval = 30 * 60_000;
 
-    let data;
-    try {
-        data = await loadTimeline();
-    } catch (error) {
-        statusMessage.textContent = '无法加载日线信号，请重试。';
-        retry.hidden = false;
-        console.warn('Block Horizon:', error.message);
-        return;
-    }
-
-    const { csv, rows, monthly, weekly, weeklyAverage, metrics, prices } = data;
-    renderSummary(rows.at(-1), metrics);
-    byId('download-signals').href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    for (const part of document.querySelectorAll('[data-after-load]')) part.hidden = false;
-    chartStatus.hidden = true;
-    showDailyChart(rows, metrics);
-    showMonthlyChart(monthly, metrics, prices);
-    showWeeklyChart(weeklyAverage, metrics, prices);
-    signalTable.render(rows, metrics, 'daily');
-
+function renderTable() {
+    const { rows, weekly, weeklyAverage, metrics } = currentData;
     const views = {
         daily: { rows, note: '按 UTC 日期倒序排列' },
         weekly: { rows: weekly, note: '每周取最后一条日记录' },
         'weekly-average': { rows: weeklyAverage, note: 'UTC 周一至周日的有效日评分均值' },
     };
-    for (const button of frequencies) {
-        button.addEventListener('click', () => {
-            for (const frequency of frequencies) frequency.setAttribute('aria-pressed', String(frequency === button));
-            const granularity = button.dataset.granularity;
-            const view = views[granularity];
-            tableNote.textContent = view.note;
-            signalTable.render(view.rows, metrics, granularity);
-        });
-    }
+    const view = views[frequency];
+    tableNote.textContent = view.note;
+    signalTable.render(view.rows, metrics, frequency);
+}
 
-    const target = document.getElementById(location.hash.slice(1));
-    if (target?.matches('[data-after-load]')) target.scrollIntoView();
+for (const button of frequencies) {
+    button.addEventListener('click', () => {
+        frequency = button.dataset.granularity;
+        for (const option of frequencies) option.setAttribute('aria-pressed', String(option === button));
+        renderTable();
+    });
+}
+
+function displayTimeline(data) {
+    const initial = !currentData;
+    const { csv, rows, monthly, weeklyAverage, metrics, prices } = data;
+    currentData = data;
+    renderSummary(rows.at(-1), metrics);
+    const download = byId('download-signals');
+    if (download.protocol === 'blob:') URL.revokeObjectURL(download.href);
+    download.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    for (const part of document.querySelectorAll('[data-after-load]')) part.hidden = false;
+    chartStatus.hidden = true;
+    showDailyChart(rows, metrics);
+    showMonthlyChart(monthly, metrics, prices);
+    showWeeklyChart(weeklyAverage, metrics, prices);
+    renderTable();
+    if (initial) {
+        const target = document.getElementById(location.hash.slice(1));
+        if (target?.matches('[data-after-load]')) target.scrollIntoView();
+    }
+}
+
+async function refresh(manual = false) {
+    if (checking) return;
+    checking = true;
+    clearTimeout(feedbackTimer);
+    refreshButton.disabled = true;
+    refreshButton.textContent = '检查中…';
+    retry.hidden = true;
+    statusMessage.textContent = '正在加载信号数据…';
+
+    let feedback = '刷新数据';
+    try {
+        const data = await loadTimeline(currentData, manual);
+        const changed = data !== currentData;
+        if (changed) displayTimeline(data);
+        if (manual) feedback = changed ? '已更新' : '暂无更新';
+        refreshStatus.hidden = !hasRecentGap(data.rows);
+        refreshStatus.textContent = '近 14 天的日线数据尚未齐全，稍后将自动检查。';
+    } catch (error) {
+        if (currentData) {
+            refreshStatus.textContent = '刷新失败，正在显示上次加载的数据。';
+            refreshStatus.hidden = false;
+        } else {
+            statusMessage.textContent = '无法加载日线信号，请重试。';
+            retry.hidden = false;
+        }
+        console.warn('Block Horizon:', error.message);
+    } finally {
+        checking = false;
+        lastCheck = Date.now();
+        refreshButton.disabled = false;
+        refreshButton.textContent = feedback;
+        if (manual) feedbackTimer = setTimeout(() => { refreshButton.textContent = '刷新数据'; }, 3500);
+    }
+}
+
+function checkOnReturn() {
+    if (!document.hidden && Date.now() - lastCheck >= 60_000) refresh();
 }
 
 window.addEventListener('hashchange', syncNavigation);
 syncNavigation();
-retry.addEventListener('click', initialize);
-initialize();
+retry.addEventListener('click', () => refresh(true));
+refreshButton.addEventListener('click', () => refresh(true));
+document.addEventListener('visibilitychange', checkOnReturn);
+window.addEventListener('pageshow', checkOnReturn);
+window.addEventListener('online', () => refresh());
+setInterval(() => {
+    if (!document.hidden) refresh();
+}, refreshInterval);
+refresh();
